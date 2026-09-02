@@ -309,3 +309,5 @@ pyrightconfig.json
 .claude
 .claude/
 .claude/*
+
+.DS_Store
