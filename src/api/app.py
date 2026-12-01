@@ -1,4 +1,5 @@
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -9,9 +10,10 @@ from src.domain.exceptions.exceptions import (
     BaseWeatherException,
     InsufficientHistoryException,
     InvalidCityException,
+    ModelsUnavailableException,
     NoDataException,
 )
-from src.repositories.config import MODELS_DIR, get_engine
+from src.repositories.config import get_engine, settings
 from src.repositories.sqlalchemy_weather_repository import (
     SqlAlchemyWeatherRepository,
 )
@@ -24,6 +26,7 @@ WEATHER_EXCEPTION_STATUS = {
     InvalidCityException: 404,
     NoDataException: 404,
     InsufficientHistoryException: 422,
+    ModelsUnavailableException: 503,
 }
 
 
@@ -37,7 +40,6 @@ def handle_weather_exception(
 
 engine = get_engine()
 WR = SqlAlchemyWeatherRepository(engine=engine)
-MR = XGBoostModelsRepository(models_dir=str(MODELS_DIR), source='db')
 
 
 FRONTEND_FILE = (
@@ -46,7 +48,12 @@ FRONTEND_FILE = (
 
 
 def get_weather_use_case() -> WeatherUseCase:
-    return WeatherUseCase(WR, MR)
+    return WeatherUseCase(WR)
+
+
+@lru_cache(maxsize=1)
+def get_models_repository(models_dir: Path) -> XGBoostModelsRepository:
+    return XGBoostModelsRepository(models_dir=str(models_dir), source='db')
 
 
 @app.get('/', include_in_schema=False)
@@ -64,6 +71,9 @@ def weather(
     if time <= wus.now_in_city(city):
         points = wus.get_from_archive(city, time)
     else:
+        if wus.models is None:
+            models = get_models_repository(settings.api_models_dir)
+            wus = WeatherUseCase(wus.repo, models)
         points = wus.predict(city, time)
     return WeatherResponse(
         time=[p.ts for p in points],

@@ -1,0 +1,98 @@
+{
+  "mode": "best",
+  "models_dir": "Models",
+  "save_models": true,
+  "periods": {
+    "train_start": "2013-01-01 01:00",
+    "val_start": "2024-12-01 00:00",
+    "test_start": "2025-12-01 00:00",
+    "test_stop": "2026-12-01 00:00"
+  },
+  "horizon_days": [1, 2, 3, 4, 5, 6, 7],
+  "season_hours": 24,
+  "temperature_cleanup": {
+    "weather_bounds": {
+      "temperature_2m": [-55, 50],
+      "relative_humidity_2m": [15, 100],
+      "precipitation": [0, 50],
+      "wind_speed_10m": [0, 60],
+      "surface_pressure": [950, 1080]
+    },
+    "window_hours": 24,
+    "min_observations": 20,
+    "z_threshold": 3.0
+  },
+  "features": {
+    "origin_temperature_lags": [1, 2, 3, 24],
+    "target_temperature_lags": [24, 48, 168, 4380, 8760],
+    "temperature_windows": [3, 24],
+    "temperature_difference_lags": [1, 2, 24],
+    "temperature_change_hours": [6, 12, 24],
+    "temperature_mean_windows": [6, 24],
+    "temperature_missing_window": 24,
+    "pressure_lag_hours": 3,
+    "precipitation_window_hours": 24,
+    "wind_window_hours": 3,
+    "weather_change_hours": [6, 24]
+  },
+  "analysis": {
+    "rolling_window_hours": 720,
+    "rolling_min_coverage": 0.8,
+    "correlation_max_lags_hours": 48,
+    "correlation_max_lags_weeks": 56,
+    "correlation_alpha": 0.05,
+    "stl_period_months": 12,
+    "stl_seasonal_window": 99,
+    "stl_trend_window": 111,
+    "fourier_hourly_max_period": 48,
+    "fourier_peak_count": 5,
+    "wavelet": "cmor1.5-1.0",
+    "wavelet_min_period_days": 2,
+    "wavelet_max_period_days": 730,
+    "wavelet_scale_count": 96,
+    "stationarity_min_hours": 168,
+    "stationarity_max_hours": 8760,
+    "adf_lags": 24
+  },
+  "classical": {
+    "min_history_hours": 96,
+    "max_history_hours": 168,
+    "origin_stride_hours": 336,
+    "mstl_periods_hours": [12, 24],
+    "arima_order": [1, 0, 1],
+    "max_iterations": 60
+  },
+  "ml": {
+    "cpu_jobs": 4,
+    "xgb_device": "cpu",
+    "xgb_early_stopping_rounds": 50,
+    "optuna": true,
+    "optuna_seed": 42,
+    "tree": {
+      "trials": 50,
+      "base": {"random_state": 66},
+      "fixed": {"max_depth": 8, "min_samples_leaf": 20},
+      "integers": {"max_depth": [2, 20], "min_samples_split": [2, 50], "min_samples_leaf": [1, 50]}
+    },
+    "rf": {
+      "trials": 10,
+      "base": {"random_state": 42},
+      "fixed": {"n_estimators": 12, "max_depth": 6, "min_samples_leaf": 20, "max_features": "sqrt"},
+      "integers": {"n_estimators": [20, 100], "max_depth": [3, 12], "min_samples_split": [5, 30]},
+      "choices": {"max_features": [1.0, "sqrt"]}
+    },
+    "xgb": {
+      "trials": 20,
+      "base": {"random_state": 42, "tree_method": "hist", "eval_metric": "mae"},
+      "fixed": {"n_estimators": 100, "max_depth": 4, "learning_rate": 0.1},
+      "integers": {"n_estimators": [100, 1000], "max_depth": [3, 10]},
+      "decimals": {"colsample_bytree": [0.5, 1.0]},
+      "logarithmic": {"learning_rate": [0.01, 0.2]}
+    }
+  },
+  "diagnostics": {
+    "horizon_days": 1,
+    "max_lags": 48,
+    "plot_days": 14
+  }
+}

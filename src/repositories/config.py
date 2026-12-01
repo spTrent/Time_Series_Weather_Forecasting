@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     postgres_db: str
     pgdb_host: str = 'localhost'
     pgdb_port: int = 5432
+    api_models_dir: Path = MODELS_DIR
 
 
 settings = Settings()  # type: ignore[call-arg]

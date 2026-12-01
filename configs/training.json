@@ -1,0 +1,62 @@
+{
+  "source": "db",
+  "xlsx_path": "data/have_fun.xlsx",
+  "xlsx_bounds": {
+    "temperature_2m": [-55, 50],
+    "relative_humidity_2m": [15, 100],
+    "precipitation": [0, 50],
+    "wind_speed_10m": [0, 60],
+    "surface_pressure": [950, 1080]
+  },
+  "observations_csv": null,
+  "dataset_output_dir": "runs/weather_datasets",
+  "seasonal_period_hours": 24,
+  "stationarity_min_hours": 168,
+  "stationarity_max_hours": 8760,
+  "stationarity_adf_lags": 24,
+  "residual_horizon_days": 1,
+  "residual_max_lags": 48,
+  "classical": {
+    "min_history_hours": 96,
+    "max_history_hours": 168,
+    "origin_stride_hours": 336,
+    "mstl_periods_hours": [12, 24],
+    "arima_order": [1, 0, 1],
+    "max_iterations": 60
+  },
+  "train_end": "2023-12-31T23:00:00",
+  "validation_end": "2024-12-31T23:00:00",
+  "sampler_seed": 42,
+  "models": {
+    "tree": {
+      "trials": 50,
+      "fixed": {"random_state": 66},
+      "integers": {
+        "max_depth": [2, 20],
+        "min_samples_split": [2, 50],
+        "min_samples_leaf": [1, 50]
+      }
+    },
+    "rf": {
+      "trials": 15,
+      "fixed": {"random_state": 42, "n_jobs": -1},
+      "integers": {
+        "n_estimators": [20, 200],
+        "max_depth": [3, 20],
+        "min_samples_split": [5, 30]
+      },
+      "choices": {"max_features": [1.0, "sqrt"]}
+    },
+    "xgb": {
+      "trials": 50,
+      "fixed": {"random_state": 42, "n_jobs": -1, "eval_metric": "mae"},
+      "integers": {"n_estimators": [100, 1000], "max_depth": [3, 10]},
+      "decimals": {"colsample_bytree": [0.5, 1.0]},
+      "logarithmic": {"learning_rate": [0.01, 0.2]},
+      "early_stopping_rounds": 50
+    }
+  },
+  "output_dir": "runs/weather",
+  "tuning_dir_name": "tuning",
+  "save_models": false
+}

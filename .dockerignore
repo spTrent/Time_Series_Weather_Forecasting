@@ -12,5 +12,7 @@ __pycache__/
 *.xlsx
 data/
 docs/
+Models/
+runs/
 
 .env

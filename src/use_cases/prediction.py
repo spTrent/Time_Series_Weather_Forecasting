@@ -8,37 +8,49 @@ from src.domain.cities import CITY_COORDS
 from src.domain.exceptions.exceptions import (
     InsufficientHistoryException,
     InvalidCityException,
+    ModelsUnavailableException,
     NoDataException,
 )
 from src.domain.forecast import ForecastPoint
 from src.domain.models_repository import ModelsRepository
 from src.domain.weather_repository import WeatherRepository
-from src.features import align_hourly_grid, build_ts_features
+from src.features import (
+    CITY_TEMPERATURE_MEAN,
+    HOURS_PER_DAY,
+    align_hourly_grid,
+    build_ts_features,
+)
 
 
 @dataclass
 class WeatherUseCase:
     repo: WeatherRepository
-    models: ModelsRepository
+    models: ModelsRepository | None = None
 
     def load_archive(
-        self, city: str, start_time: datetime, end_time: datetime
+        self, city: str, start_time: datetime | None, end_time: datetime
     ) -> pd.DataFrame:
         df = self.repo.load_archive(city, start_time, end_time)
         return df
 
     def build_features(self, city_df: pd.DataFrame, city: str) -> pd.DataFrame:
-        # Числовые признаки — общий билдер (тот же, что при обучении).
+        if self.models is None:
+            raise ModelsUnavailableException('Модели прогноза не загружены')
         city_df = align_hourly_grid(city_df)
         city_df = build_ts_features(city_df)
 
-        # One-hot города воспроизводим по колонкам обученной схемы.
-        for col in self.models.feature_columns:
-            if col.startswith('city_'):
-                city_df[col] = 0
-        city_df[f'city_{city}'] = 1
+        for column in self.models.feature_columns:
+            if column.startswith('city_') and column != CITY_TEMPERATURE_MEAN:
+                city_df[column] = int(column == f'city_{city}')
 
         city_df = city_df.set_index('ds')
+        missing_columns = sorted(
+            set(self.models.feature_columns).difference(city_df.columns)
+        )
+        if missing_columns:
+            raise ModelsUnavailableException(
+                f'API не может рассчитать признаки: {", ".join(missing_columns)}'
+            )
         city_df = city_df[self.models.feature_columns]
         return city_df.dropna()
 
@@ -72,9 +84,18 @@ class WeatherUseCase:
         return [ForecastPoint(ts=time, temperature=float(match.iloc[0]))]
 
     def predict(self, city: str, end_time: datetime) -> list[ForecastPoint]:
+        if self.models is None:
+            raise ModelsUnavailableException('Модели прогноза не загружены')
         now = self.now_in_city(city)
-        horizon_end = min(end_time, now + timedelta(hours=168))
-        df = self.load_archive(city, now - timedelta(days=368), now)
+        horizon_end = min(
+            end_time, now + timedelta(days=self.models.models_count)
+        )
+        history_start = (
+            None
+            if CITY_TEMPERATURE_MEAN in self.models.feature_columns
+            else now - timedelta(days=368)
+        )
+        df = self.load_archive(city, history_start, now)
         if df.empty:
             raise NoDataException(f'Нет исторических данных для города {city}')
 
@@ -84,11 +105,11 @@ class WeatherUseCase:
                 'Недостаточно истории для построения прогноза'
             )
 
-        last_day = features.index[-24:]
+        last_day = features.index[-HOURS_PER_DAY:]
         points: list[ForecastPoint] = []
         for day in range(1, self.models.models_count + 1):
             for hour in last_day:
-                curr_time = hour + timedelta(hours=day * 24)
+                curr_time = hour + timedelta(days=day)
                 if now < curr_time <= horizon_end:
                     temp = self.models.predict(day, features.loc[[hour]])
                     points.append(

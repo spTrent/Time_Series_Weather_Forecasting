@@ -311,3 +311,7 @@ pyrightconfig.json
 .claude/*
 
 .DS_Store
+
+/runs/weather/
+/runs/weather_datasets/
+/output/

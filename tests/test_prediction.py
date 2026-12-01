@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pandas as pd
 import pytest
 
 from src.domain.exceptions.exceptions import (
@@ -9,6 +10,7 @@ from src.domain.exceptions.exceptions import (
     NoDataException,
 )
 from src.domain.forecast import ForecastPoint
+from src.features import CITY_TEMPERATURE_MEAN
 from src.use_cases.prediction import WeatherUseCase
 from tests.conftest import FakeModelsRepo, FakeWeatherRepo, make_history
 
@@ -61,6 +63,39 @@ def test_predict_returns_sorted_forecast_points():
     assert all(isinstance(p, ForecastPoint) for p in res)
     assert [p.ts for p in res] == sorted(p.ts for p in res)
     assert all(now < p.ts <= now + timedelta(hours=168) for p in res)
+
+
+def test_forecast_city_mean_uses_history_older_than_368_days(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 11, 30, 12)
+
+    def fixed_now(self: WeatherUseCase, city: str) -> datetime:
+        return now
+
+    class CityMeanModel(FakeModelsRepo):
+        feature_columns = [
+            *FakeModelsRepo.feature_columns,
+            CITY_TEMPERATURE_MEAN,
+        ]
+        models_count = 1
+
+        def predict(self, day: int, data: pd.DataFrame) -> float:
+            return float(data[CITY_TEMPERATURE_MEAN].iloc[0])
+
+    history = make_history(end=now)
+    history['temperature_2m'] = 10.0
+    history.loc[
+        history['ds'] < now - timedelta(days=368), 'temperature_2m'
+    ] = 20.0
+    expected_mean = history['temperature_2m'].mean()
+    monkeypatch.setattr(WeatherUseCase, 'now_in_city', fixed_now)
+    use_case = WeatherUseCase(FakeWeatherRepo(history), CityMeanModel())
+
+    points = use_case.predict('Москва', now + timedelta(days=1))
+    assert len(points) == 24
+    assert points[-1].ts == now + timedelta(days=1)
+    assert points[-1].temperature == pytest.approx(expected_mean)
 
 
 def test_get_from_archive_returns_point():

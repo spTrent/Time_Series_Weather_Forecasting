@@ -10,14 +10,15 @@ class SqlAlchemyWeatherRepository:
     engine: sqlalchemy.engine.Engine
 
     def load_archive(
-        self, city: str, start_time: datetime, end_time: datetime
+        self, city: str, start_time: datetime | None, end_time: datetime
     ) -> pd.DataFrame:
         query = sqlalchemy.text("""
         SELECT city, ds, temperature_2m, relative_humidity_2m,
                precipitation, rain, snowfall, weathercode,
                wind_speed_10m, surface_pressure
         FROM weather_hourly
-        WHERE city = :city AND ds >= :start_time AND ds <= :end_time
+        WHERE city = :city AND ds <= :end_time
+          AND (:start_time IS NULL OR ds >= :start_time)
         ORDER BY ds
         """)
         df = pd.read_sql(

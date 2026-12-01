@@ -4,15 +4,18 @@ import pandas as pd
 HOURS_PER_DAY = 24
 DAYS_PER_YEAR = 365
 LAGS = [1, 2, 3, HOURS_PER_DAY, HOURS_PER_DAY * DAYS_PER_YEAR]
+CITY_TEMPERATURE_MEAN = 'city_temperature_mean'
 
-SMOOTH_COLS = ['temperature_2m', 'surface_pressure', 'relative_humidity_2m']
-FFILL_COLS = [
-    'wind_speed_10m',
+WEATHER_COLUMNS = (
+    'temperature_2m',
+    'relative_humidity_2m',
     'precipitation',
     'rain',
     'snowfall',
     'weathercode',
-]
+    'wind_speed_10m',
+    'surface_pressure',
+)
 
 
 def add_cyclical_features(
@@ -23,29 +26,58 @@ def add_cyclical_features(
     frame[f'{name}_cos'] = np.cos(angle)
 
 
-def align_hourly_grid(city_df: pd.DataFrame) -> pd.DataFrame:
-    """Выравнивание часовой сетки одного города + заполнение пропусков.
+def align_hourly_grid(
+    city_df: pd.DataFrame, *, fill_missing: bool = True
+) -> pd.DataFrame:
+    """Строит часовую сетку для ряда одного города.
 
-    Вход/выход — DataFrame с колонкой ds (одна станция). Вставляет
-    пропущенные часы (asfreq) и заполняет, иначе позиционные лаги уедут.
+    Args:
+        city_df: Наблюдения одного города с колонкой ds.
+        fill_missing: Заполнять пропуски прошлыми наблюдениями.
+
+    Returns:
+        Часовой ряд и накопленное среднее по фактическим температурам города.
+        Пропуски до первого наблюдения остаются пустыми.
+
+    Raises:
+        ValueError: Нет нужных колонок или метки времени некорректны.
     """
+    missing_columns = sorted(
+        {'ds', *WEATHER_COLUMNS}.difference(city_df.columns)
+    )
+    if missing_columns:
+        raise ValueError(
+            f'Нет обязательных колонок: {", ".join(missing_columns)}'
+        )
+    if 'city' in city_df and city_df['city'].nunique() > 1:
+        raise ValueError('Часовая сетка строится для одного города')
+
     city_df = city_df.copy()
     city_df['ds'] = pd.to_datetime(city_df['ds'])
-    city_df = city_df.sort_values('ds').set_index('ds').asfreq('h')
-    for col in SMOOTH_COLS:
-        city_df[col] = city_df[col].interpolate(method='linear')
-    for col in FFILL_COLS:
-        city_df[col] = city_df[col].ffill()
-    city_df['precipitation'] = city_df['precipitation'].fillna(0)
-    return city_df.reset_index()
+    timestamps = city_df['ds']
+    if (
+        timestamps.isna().any()
+        or (timestamps.dt.floor('h') != timestamps).any()
+    ):
+        raise ValueError('Колонка ds должна содержать метки начала часа')
+    if timestamps.duplicated().any():
+        raise ValueError('Колонка ds содержит повторяющиеся часы')
+
+    hourly = city_df.sort_values('ds').set_index('ds').asfreq('h')
+    hourly[CITY_TEMPERATURE_MEAN] = hourly['temperature_2m'].expanding().mean()
+    if fill_missing:
+        hourly[list(WEATHER_COLUMNS)] = hourly[list(WEATHER_COLUMNS)].ffill()
+    return hourly.reset_index()
 
 
 def build_ts_features(city_df: pd.DataFrame) -> pd.DataFrame:
-    """Единый набор признаков временного ряда для ОДНОГО города.
+    """Считает признаки одного города по данным до часа ds включительно.
 
-    Один источник правды для обучения (research/ts.ipynb) и инференса
-    (WeatherUseCase.build_features). На вход — DataFrame с колонкой ds,
-    отсортированный по времени и без пропусков в часовой сетке.
+    Args:
+        city_df: Наблюдения на равномерной часовой сетке по возрастанию ds.
+
+    Returns:
+        Исходные колонки и признаки для обучения и прогноза.
     """
     city_df = city_df.copy()
 
@@ -54,7 +86,7 @@ def build_ts_features(city_df: pd.DataFrame) -> pd.DataFrame:
 
     add_cyclical_features(city_df, city_df['ds'].dt.month, 12, 'month')
     add_cyclical_features(
-        city_df, city_df['ds'].dt.dayofyear, 365.25, 'day_of_year'
+        city_df, city_df['ds'].dt.day_of_year, 365.25, 'day_of_year'
     )
     add_cyclical_features(
         city_df, city_df['ds'].dt.hour, HOURS_PER_DAY, 'hour'

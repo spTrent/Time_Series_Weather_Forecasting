@@ -13,3 +13,7 @@ class InvalidCityException(BaseWeatherException):
 
 class InsufficientHistoryException(BaseWeatherException):
     pass
+
+
+class ModelsUnavailableException(BaseWeatherException):
+    pass

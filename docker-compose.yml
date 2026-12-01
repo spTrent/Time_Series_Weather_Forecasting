@@ -25,6 +25,9 @@ services:
       PGDB_PORT: "5432"
     ports:
       - "8000:8000"
+    volumes:
+      - "./Models:/app/Models:ro"
+      - "./runs/weather:/app/runs/weather:ro"
     depends_on:
       db:
         condition: service_healthy
